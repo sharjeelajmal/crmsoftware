@@ -30,6 +30,8 @@ const th = {
 const td = { border, padding: "5px 6px", fontSize: "11px", verticalAlign: "top" };
 const num = { ...td, textAlign: "right", whiteSpace: "nowrap" };
 const totalRow = { ...num, fontWeight: 700, fontSize: "12px" };
+/** A block the printer never splits across two pages (both the current and the older property, for every browser). */
+const keepTogether = { breakInside: "avoid", pageBreakInside: "avoid" };
 
 const sumOf = (entries) => round2(entries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0));
 
@@ -119,56 +121,68 @@ export function KhataStatement({ worker, entries = [], title, advanceLeft = 0, b
         </table>
       )}
 
-      <table style={{ marginLeft: "auto", marginTop: "12px", borderCollapse: "collapse", minWidth: "260px" }}>
-        <tbody>
-          <tr>
-            <td style={td}>Total work</td>
-            <td style={num}>{formatMoney(total)}</td>
-          </tr>
-          <tr>
-            <td style={td}>Paid</td>
-            <td style={num}>{formatMoney(paid)}</td>
-          </tr>
-          <tr>
-            <td style={{ ...td, fontWeight: 800, fontSize: "13px" }}>To pay</td>
-            <td style={{ ...num, fontWeight: 800, fontSize: "13px" }} data-testid="khata-statement-to-pay">
-              {formatMoney(toPay)}
-            </td>
-          </tr>
-          {split.baqaya > 0 && (
+      {/* The payment box and the signatures print as one piece (client, 2026-11-28): on this page when they fit,
+          otherwise together at the top of the next — never half on one page and half on the other. */}
+      <div style={keepTogether} data-testid="khata-statement-summary">
+        <table
+          style={{
+            ...keepTogether,
+            marginLeft: "auto",
+            marginTop: "12px",
+            borderCollapse: "collapse",
+            minWidth: "260px",
+          }}
+        >
+          <tbody>
             <tr>
-              <td style={td}>Baqaya (still to give him)</td>
-              <td style={num} data-testid="khata-statement-baqaya">
-                + {formatMoney(split.baqaya)}
+              <td style={td}>Total work</td>
+              <td style={num}>{formatMoney(total)}</td>
+            </tr>
+            <tr>
+              <td style={td}>Paid</td>
+              <td style={num}>{formatMoney(paid)}</td>
+            </tr>
+            <tr>
+              <td style={{ ...td, fontWeight: 800, fontSize: "13px" }}>To pay</td>
+              <td style={{ ...num, fontWeight: 800, fontSize: "13px" }} data-testid="khata-statement-to-pay">
+                {formatMoney(toPay)}
               </td>
             </tr>
-          )}
-          {split.advance > 0 && (
-            <tr>
-              <td style={td}>Advance (he gives back)</td>
-              <td style={num} data-testid="khata-statement-advance">
-                − {formatMoney(split.advance)}
-              </td>
-            </tr>
-          )}
-          {(baqaya !== 0 || advanceLeft > 0) && (
-            <tr>
-              <td style={{ ...td, fontWeight: 800, fontSize: "13px" }}>Overall</td>
-              <td style={{ ...num, fontWeight: 800, fontSize: "13px" }} data-testid="khata-statement-overall">
-                {baqayaLabel(overallBalance({ toPay, baqaya, advanceLeft }))}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+            {split.baqaya > 0 && (
+              <tr>
+                <td style={td}>Baqaya (still to give him)</td>
+                <td style={num} data-testid="khata-statement-baqaya">
+                  + {formatMoney(split.baqaya)}
+                </td>
+              </tr>
+            )}
+            {split.advance > 0 && (
+              <tr>
+                <td style={td}>Advance (he gives back)</td>
+                <td style={num} data-testid="khata-statement-advance">
+                  − {formatMoney(split.advance)}
+                </td>
+              </tr>
+            )}
+            {(baqaya !== 0 || advanceLeft > 0) && (
+              <tr>
+                <td style={{ ...td, fontWeight: 800, fontSize: "13px" }}>Overall</td>
+                <td style={{ ...num, fontWeight: 800, fontSize: "13px" }} data-testid="khata-statement-overall">
+                  {baqayaLabel(overallBalance({ toPay, baqaya, advanceLeft }))}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
 
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: "36px", fontSize: "11px" }}>
-        <span style={{ borderTop: border, paddingTop: "4px", minWidth: "160px", textAlign: "center" }}>
-          Worker&apos;s signature
-        </span>
-        <span style={{ borderTop: border, paddingTop: "4px", minWidth: "160px", textAlign: "center" }}>
-          Owner&apos;s signature
-        </span>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: "36px", fontSize: "11px" }}>
+          <span style={{ borderTop: border, paddingTop: "4px", minWidth: "160px", textAlign: "center" }}>
+            Worker&apos;s signature
+          </span>
+          <span style={{ borderTop: border, paddingTop: "4px", minWidth: "160px", textAlign: "center" }}>
+            Owner&apos;s signature
+          </span>
+        </div>
       </div>
     </div>
   );

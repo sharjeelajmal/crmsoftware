@@ -3346,6 +3346,11 @@ uiTest(
       };
     });
     await page.emulateMedia({ media: "screen" });
+    // the payment box prints as one piece: never half on one page and half on the next (client, 2026-11-28)
+    expect(
+      await page.locator('[data-testid="khata-statement-summary"]').evaluate((el) => getComputedStyle(el).breakInside),
+      "payment box kept together"
+    ).toBe("avoid");
     expect(printed.top, "printed from the top of the page").toBe(0);
     // nothing else prints: the page is just the statement (at least a screen tall)
     expect(
