@@ -59,6 +59,22 @@ export const emptyKhataEntry = ({ workerId = "", cut = "", operationId = "", rat
 });
 
 /**
+ * The operation the form starts with (client, 2026-12-02: on Siddique's khata the cut was chosen but no operation, so
+ * no pieces came and Add work stayed off): the one this worker did last, else his only usual operation — if it is
+ * still offered (`options`, from operationOptionsFor). Empty when neither fits; another one can always be picked.
+ */
+export const suggestedOperationFor = ({ lastOperationId = "", usualIds = [], options = [] } = {}) => {
+  const offered = new Set(options.map((option) => option.value));
+  if (lastOperationId && offered.has(String(lastOperationId))) return String(lastOperationId);
+  const usual = [...new Set(usualIds.map(String))].filter((id) => offered.has(id));
+  return usual.length === 1 ? usual[0] : "";
+};
+
+/** The form with the suggested operation until one is picked. */
+export const withSuggestedOperation = (form, operationId) =>
+  form.operationId || !operationId ? form : { ...form, operationId };
+
+/**
  * Suggested rate for an operation: on an invoice, its category's rate card (`lotOperations`, from
  * /api/lots/:id/operations — the same rate the work sheet uses), else the operation's own rate.
  */

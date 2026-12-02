@@ -199,6 +199,7 @@ export default function WorkerKhataPage() {
               cuts={choices.cuts}
               lots={choices.lots}
               operations={operations}
+              lastOperationId={entries[0]?.operationId ? String(entries[0].operationId) : ""}
               onSave={khataApi.addEntry}
               isSaving={khataApi.isSaving}
             />

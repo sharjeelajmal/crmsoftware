@@ -28,6 +28,8 @@ import {
   operationOptionsFor,
   khataRateFor,
   toKhataEntryPayload,
+  suggestedOperationFor,
+  withSuggestedOperation,
   withSuggestedPieces,
   withSuggestedRate,
 } from "@/features/khata/utils";
@@ -152,6 +154,19 @@ describe("rate on an invoice", () => {
     const form = { operationId: "a1", rate: "4", rateEdited: false };
     expect(withSuggestedRate(form, { operations: OPS, lotOperations }).rate).toBe("5");
     expect(withSuggestedRate({ ...form, rateEdited: true }, { operations: OPS, lotOperations }).rate).toBe("4");
+  });
+
+  it("starts with the operation the worker did last, else his only usual one (client, 2026-12-02)", () => {
+    const options = operationOptionsFor(OPS, []);
+    expect(suggestedOperationFor({ lastOperationId: "b2", usualIds: ["a1"], options })).toBe("b2");
+    expect(suggestedOperationFor({ usualIds: ["a1"], options })).toBe("a1");
+    expect(suggestedOperationFor({ usualIds: ["a1", "b2"], options })).toBe("");
+    expect(suggestedOperationFor({ lastOperationId: "gone", usualIds: [], options })).toBe("");
+    expect(suggestedOperationFor({ lastOperationId: "c3", usualIds: ["c3"], options })).toBe(""); // inactive, not offered
+    const form = { operationId: "" };
+    expect(withSuggestedOperation(form, "a1").operationId).toBe("a1");
+    expect(withSuggestedOperation({ operationId: "b2" }, "a1").operationId).toBe("b2");
+    expect(withSuggestedOperation(form, "")).toBe(form);
   });
 
   it("fills pieces with what is left of the cut until they are typed (client, 2026-12-02)", () => {

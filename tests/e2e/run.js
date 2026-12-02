@@ -3341,10 +3341,26 @@ uiTest(
     const chips = await page.locator('[data-testid="khata-entry-cut-pieces"]').allInnerTexts();
     expect(chips.sort().join(" | "), "cut and pieces").toBe("Cut E2E-C9 · 10 pcs | Cut E2E-C9 · 20 pcs");
 
-    // the form: 20 of 40 belts are in, so 30 more can't be added
+    // the form starts with the operation he did last (pocket) — before a cut, Add work says why it is off
+    expect(
+      await page.locator('[data-testid="khata-entry-operation"] button').first().innerText(),
+      "his last operation"
+    ).toContain("E2E Pocket");
+    expect(await page.locator('[data-testid="khata-entry-problem"]').innerText(), "why Add work is off").toBe(
+      "Choose the cut."
+    );
     await page.locator('[data-testid="khata-entry-cut"] button').first().click();
     await page.locator(".dropdown-portal li", { hasText: "Cut E2E-C9" }).click();
     await page.locator(".dropdown-portal").waitFor({ state: "detached" });
+    await page.waitForSelector('[data-testid="khata-entry-left"][data-entered="10"][data-limit="40"]', {
+      timeout: 60_000,
+    });
+    expect(
+      await page.inputValue('[data-testid="khata-entry-pieces"]'),
+      "pocket's pieces left, with no operation picked (client, 2026-12-02)"
+    ).toBe("30");
+
+    // the form: 20 of 40 belts are in, so 30 more can't be added
     await page.locator('[data-testid="khata-entry-operation"] button').first().click();
     await page.locator(".dropdown-portal li", { hasText: "E2E Belt" }).first().click();
     await page.locator(".dropdown-portal").waitFor({ state: "detached" });

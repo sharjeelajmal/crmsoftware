@@ -18,6 +18,8 @@ import {
   khataEntryAmount,
   khataEntryProblem,
   operationOptionsFor,
+  suggestedOperationFor,
+  withSuggestedOperation,
   withSuggestedPieces,
   withSuggestedRate,
 } from "../utils";
@@ -36,6 +38,8 @@ const PAY_OPTIONS = [
  * wage shows as it is typed. After saving, the cut and operation stay for the next line.
  * The chosen operation's pieces on that cut show as they stand (entered of the cut's pieces, by whom, what is left);
  * more than is left can't be saved (client, 2026-11-21 — the server refuses it too).
+ * The operation starts as the one the worker did last (`lastOperationId`) or his only usual one, and the pieces as
+ * what is left of it on the cut (client, 2026-12-02). While Add work can't be pressed, the reason shows beside it.
  */
 export function KhataEntryForm({
   worker = null,
@@ -44,6 +48,7 @@ export function KhataEntryForm({
   cuts = [],
   lots = [],
   operations = [],
+  lastOperationId = "",
   onSave,
   isSaving = false,
 }) {
@@ -55,19 +60,26 @@ export function KhataEntryForm({
   const lotId = cutRefOf(form.cut).lotId ?? "";
   const lotWork = useLotOperations(lotId);
   const ratesLoading = Boolean(lotId) && lotWork.isLoading;
-  const withRate = withSuggestedRate(form, { operations, lotOperations: lotId ? lotWork.operations : [] });
+  const suggestedOperation = suggestedOperationFor({
+    lastOperationId,
+    usualIds: chosenWorker?.operationIds ?? [],
+    options: operationOptions,
+  });
+  const base = withSuggestedOperation(form, suggestedOperation);
+  const withRate = withSuggestedRate(base, { operations, lotOperations: lotId ? lotWork.operations : [] });
   const ref = cutRefOf(form.cut);
   const refWork = useRefWork(form.cut);
   const { limit, label } = workRefOf({
     lot: ref.lotId ? (lots.find((lot) => String(lot._id) === ref.lotId) ?? null) : null,
     cut: ref.cutId ? (cuts.find((cut) => String(cut._id) === ref.cutId) ?? null) : null,
   });
-  const operationName = operations.find((op) => String(op._id) === form.operationId)?.name ?? "";
-  const done = form.operationId ? operationPieces(refWork.entries, form.operationId) : null;
+  const operationName = operations.find((op) => String(op._id) === base.operationId)?.name ?? "";
+  const done = base.operationId ? operationPieces(refWork.entries, base.operationId) : null;
   const left = done && limit > 0 ? Math.max(0, limit - done.total) : null;
   const draft = withSuggestedPieces(withRate, left);
   const capProblem = done ? piecesLeftProblem({ limit, done, adding: draft.pieces, operationName, label }) : "";
-  const problem = khataEntryProblem(draft) || capProblem;
+  const formProblem = khataEntryProblem(draft);
+  const problem = formProblem || capProblem;
   const amount = khataEntryAmount(draft);
   const busy = ratesLoading || refWork.isChecking;
 
@@ -130,7 +142,7 @@ export function KhataEntryForm({
           <span className={LABEL_CLASS}>Operation</span>
           <SelectDropdown
             options={operationOptions}
-            selected={form.operationId}
+            selected={base.operationId}
             onSelect={pickOperation}
             placeholder={operationOptions.length ? "Choose the operation" : "Add operations first (Workers)"}
             ariaLabel="Operation"
@@ -251,6 +263,11 @@ export function KhataEntryForm({
             ? "Fixed"
             : `${Math.trunc(Number(draft.pieces)) || 0} pcs × Rs ${Number(draft.rate) || 0}`}{" "}
           = <span className="text-lg font-bold text-primary">{formatMoney(amount)}</span>
+          {formProblem && !isSaving && (
+            <span className="block text-xs font-medium text-amber-700" data-testid="khata-entry-problem">
+              {formProblem}
+            </span>
+          )}
         </p>
         <Button
           type="submit"
