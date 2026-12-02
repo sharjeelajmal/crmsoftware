@@ -51,6 +51,7 @@ export const emptyKhataEntry = ({ workerId = "", cut = "", operationId = "", rat
   rate,
   rateEdited,
   pieces: "",
+  piecesEdited: false,
   payType: "piece",
   amount: "",
   date: today(),
@@ -71,6 +72,14 @@ export const khataRateFor = (operationId, { operations = [], lotOperations = [] 
 /** The form with its suggested rate filled in, unless the rate was typed by hand. */
 export const withSuggestedRate = (form, options) =>
   form.rateEdited || !form.operationId ? form : { ...form, rate: khataRateFor(form.operationId, options) };
+
+/**
+ * The form with its pieces filled in (client, 2026-11-25: "piece khud-ba-khud aa jane chahiye"): what is still left of
+ * the operation on that cut (`left`, all its pieces when nothing is entered yet), unless the pieces were typed — then
+ * they stay as typed (e.g. brought down for a worker who did part of it).
+ */
+export const withSuggestedPieces = (form, left) =>
+  form.piecesEdited || !(Number(left) > 0) ? form : { ...form, pieces: String(left) };
 
 /** The wage the form will save: pieces × rate, or the fixed amount. */
 export const khataEntryAmount = (form) => rowAmount(form);

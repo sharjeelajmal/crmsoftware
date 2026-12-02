@@ -336,50 +336,84 @@ export const workRefLabel = (entry) => {
   return cut ? `${entry.lotNumber} · ${cut}` : entry.lotNumber;
 };
 
+/** An article's key: its name without case or extra spaces ("Sada  Denim" = "sada denim"). */
+export const articleKey = (name) =>
+  String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
 /**
- * What one piece of each article costs to stitch (client, 2026-11-24: "ek-ek article ka ke saare operation saare
- * workers ke daal ke per piece mujhe kitne ka padta hai"). From the work entered, per article and operation:
- * `rows` = `[{ article, operationId, operationName, amount, pieces, lastDate }]` (one per article × operation). Each
- * operation's rate is what was paid per piece for it (amount ÷ pieces — so fixed pay counts too); the article's cost
- * per piece is the sum of its operations' rates. Articles are matched ignoring case and spaces; most operations first.
+ * What one piece of each article costs to stitch (client, 2026-11-24/25): every operation of the article with its
+ * rate, added up.
+ * - `rows` — the work entered, per article and operation: `[{ article, operationId, operationName, amount, pieces,
+ *   lastRate, lastDate }]`. An operation's rate is the rate it was last entered at (`lastRate`; "zip is 9", not the
+ *   8.37 an average of old entries gives); its pieces are all the pieces done.
+ * - `recipes` — the article's own operation list set by the owner (`[{ key, article, items: [{ operationId, rate }] }]`,
+ *   "Set operations"): all its operations even before their work is entered, at the rate set there.
+ * The article shows its list plus any other operation worked on it (a new one appears by itself); `inList` tells
+ * which. `operations` give the names of listed operations not worked yet. Articles match by articleKey.
  */
-export const articleStitchCosts = (rows = []) => {
+export const articleStitchCosts = (rows = [], recipes = [], operations = []) => {
+  const opName = new Map(operations.map((op) => [String(op._id), op.name]));
   const byArticle = new Map();
+  const groupOf = (name) => {
+    const key = articleKey(name);
+    if (!key) return null;
+    if (!byArticle.has(key))
+      byArticle.set(key, { key, article: String(name).trim(), ops: new Map(), list: null, lastDate: null });
+    return byArticle.get(key);
+  };
+  for (const recipe of recipes) {
+    const group = groupOf(recipe.article);
+    if (!group) continue;
+    group.article = String(recipe.article).trim(); // the owner's spelling
+    group.list = recipe.items || [];
+    for (const item of group.list) {
+      const id = String(item.operationId);
+      group.ops.set(id, {
+        operationId: id,
+        name: opName.get(id) || "",
+        rate: round2(item.rate),
+        pieces: 0,
+        inList: true,
+        worked: false,
+      });
+    }
+  }
   for (const row of rows) {
-    const name = String(row.article || "").trim();
-    if (!name) continue;
-    const key = name.toLowerCase().replace(/\s+/g, " ");
-    if (!byArticle.has(key)) byArticle.set(key, { article: name, operations: new Map(), lastDate: null });
-    const group = byArticle.get(key);
-    const opKey = String(row.operationId);
-    const op = group.operations.get(opKey) ?? {
-      operationId: opKey,
-      name: row.operationName || "",
-      amount: 0,
-      pieces: 0,
-    };
-    op.amount += Number(row.amount) || 0;
-    op.pieces += Math.trunc(Number(row.pieces)) || 0;
-    group.operations.set(opKey, op);
+    const group = groupOf(row.article);
+    if (!group) continue;
+    const id = String(row.operationId);
+    const pieces = Math.trunc(Number(row.pieces)) || 0;
+    const lastRate = row.lastRate ?? (pieces > 0 ? (Number(row.amount) || 0) / pieces : 0);
+    // The same operation can come twice (an article spelled two ways): pieces add up, the newer row's rate counts.
+    const prev = group.ops.get(id);
+    const newer = !prev?.worked || new Date(row.lastDate || 0) > new Date(prev.lastDate || 0);
+    group.ops.set(id, {
+      operationId: id,
+      name: opName.get(id) || (newer && row.operationName) || prev?.name || row.operationName || "",
+      rate: prev?.inList ? prev.rate : newer ? round2(lastRate) : prev.rate,
+      pieces: (prev?.pieces || 0) + pieces,
+      inList: Boolean(prev?.inList),
+      worked: true,
+      lastDate: newer ? row.lastDate || null : prev.lastDate,
+    });
     if (row.lastDate && (!group.lastDate || new Date(row.lastDate) > new Date(group.lastDate))) {
       group.lastDate = row.lastDate;
     }
   }
   return [...byArticle.values()]
     .map((group) => {
-      const operations = [...group.operations.values()]
-        .filter((op) => op.pieces > 0)
-        .map((op) => ({
-          operationId: op.operationId,
-          name: op.name,
-          pieces: op.pieces,
-          rate: round2(op.amount / op.pieces),
-        }))
+      const ops = [...group.ops.values()]
+        .filter((op) => op.inList || op.pieces > 0)
         .sort((a, b) => a.name.localeCompare(b.name));
       return {
+        key: group.key,
         article: group.article,
-        operations,
-        perPiece: round2(operations.reduce((sum, op) => sum + op.rate, 0)),
+        operations: ops,
+        perPiece: round2(ops.reduce((sum, op) => sum + op.rate, 0)),
+        hasList: Boolean(group.list?.length),
         lastDate: group.lastDate,
       };
     })

@@ -99,13 +99,15 @@ export async function articleCostRows(db) {
     .collection("work_entries")
     .aggregate([
       { $match: { productName: { $nin: [null, ""] }, pieces: { $gt: 0 } } },
+      { $sort: { date: -1, createdAt: -1 } }, // so $first is the latest entry: its rate is the operation's rate now
       {
         $group: {
           _id: { article: { $toLower: { $trim: { input: "$productName" } } }, operationId: "$operationId" },
           article: { $first: "$productName" },
-          operationName: { $last: "$operationName" },
+          operationName: { $first: "$operationName" },
           amount: { $sum: "$amount" },
           pieces: { $sum: "$pieces" },
+          lastRate: { $first: "$rate" },
           lastDate: { $max: "$date" },
         },
       },
@@ -117,9 +119,18 @@ export async function articleCostRows(db) {
     operationName: row.operationName,
     amount: row.amount,
     pieces: row.pieces,
+    lastRate: row.lastRate,
     lastDate: row.lastDate,
   }));
 }
+
+/**
+ * Each article's own operation list (client, 2026-11-25: "saare operation aayenge" — before their work is entered):
+ * `article_recipes` `{ key, article, items: [{ operationId, rate }], updatedAt, updatedBy }`, one per articleKey.
+ */
+export const ARTICLE_RECIPES = "article_recipes";
+
+export const articleRecipes = (db) => db.collection(ARTICLE_RECIPES).find({}).toArray();
 
 /** Every worker's baqaya (signed; see baqayaOf): his old balances plus what his locks left. Map workerId → amount. */
 export async function workerBaqayas(db) {

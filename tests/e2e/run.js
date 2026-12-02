@@ -1626,10 +1626,63 @@ test("Stitching cost per piece of each article, from the work entered in the kha
   expect((await api(S.cutter, "GET", "/api/khata/articles")).status, "admin only").toBe(403);
   const costs = (await api(S.admin, "GET", "/api/khata/articles")).body;
   const pent = costs.find((row) => row.article === "E2E Costing Pent");
-  expect([pent.perPiece, pent.operations.length].join(), "4 + 7.5 a piece").toBe("11.5,2");
+  // Each operation at the rate it was last entered at (client, 2026-12-02: "zip is 9", not an average).
+  expect([pent.perPiece, pent.operations.length].join(), "4 + 8 a piece").toBe("12,2");
   expect(pent.operations.map((op) => `${op.name}:${op.rate}:${op.pieces}`).join(), "each operation's rate").toBe(
-    "E2E Belt:4:100,E2E Pocket:7.5:100"
+    "E2E Belt:4:100,E2E Pocket:8:100"
   );
+
+  // The article's own operation list ("Set operations"): every operation even before its work is entered, at the
+  // list's rate; another article (any spelling) can be given the same list.
+  const loop = (await api(S.admin, "POST", "/api/operations", { name: "E2E Costing Loop", rate: 1 })).body;
+  S.ids.operations.push(loop._id);
+  const list = [
+    { operationId: belt._id, rate: 4 },
+    { operationId: pocket._id, rate: 9 },
+    { operationId: loop._id, rate: 1.5 },
+  ];
+  expect(
+    (await api(S.cutter, "PUT", "/api/khata/articles", { article: "E2E Costing Pent", items: list })).status,
+    "only the admin sets a list"
+  ).toBe(403);
+  expect(
+    (
+      await api(S.admin, "PUT", "/api/khata/articles", {
+        article: "E2E Costing Pent",
+        items: [list[0], list[0]],
+      })
+    ).status,
+    "an operation listed twice"
+  ).toBe(400);
+  expect(
+    (await api(S.admin, "PUT", "/api/khata/articles", { article: "E2E Costing Pent", items: list })).status,
+    "list saved"
+  ).toBe(200);
+  expect(
+    (await api(S.admin, "PUT", "/api/khata/articles", { article: "e2e  costing BLACK pent", items: list })).status,
+    "copied to the black one"
+  ).toBe(200);
+  const listed = (await api(S.admin, "GET", "/api/khata/articles")).body;
+  const withList = listed.find((row) => row.article === "E2E Costing Pent");
+  const black = listed.find((row) => row.key === "e2e costing black pent");
+  expect([withList.hasList, withList.perPiece, withList.operations.length].join(), "4 + 9 + 1.5").toBe("true,14.5,3");
+  const loopRow = withList.operations.find((op) => op.operationId === loop._id);
+  expect([loopRow.rate, loopRow.pieces, loopRow.worked, loopRow.inList].join(), "listed, not worked yet").toBe(
+    "1.5,0,false,true"
+  );
+  expect([black.perPiece, black.operations.every((op) => !op.worked)].join(), "same list, no work").toBe("14.5,true");
+  for (const article of ["E2E Costing Pent", "E2E Costing Black Pent"]) {
+    expect(
+      (await api(S.admin, "PUT", "/api/khata/articles", { article, items: [] })).status,
+      "an empty list removes it"
+    ).toBe(200);
+  }
+  const unlisted = (await api(S.admin, "GET", "/api/khata/articles")).body;
+  expect(unlisted.find((row) => row.article === "E2E Costing Pent").perPiece, "back to the work entered").toBe(12);
+  expect(
+    unlisted.some((row) => row.key === "e2e costing black pent"),
+    "a list with no work is gone with it"
+  ).toBe(false);
 
   for (const e of entries) await api(S.admin, "DELETE", `/api/work-entries/${e.body._id}`);
   expect((await api(S.admin, "DELETE", `/api/khata/cuts/${cut.body._id}`)).status, "cleaned up").toBe(200);
@@ -3300,6 +3353,10 @@ uiTest(
       timeout: 60_000,
     });
     expect(await leftNote.innerText(), "who entered what").toContain("E2E Khata Siddique 20");
+    expect(
+      await page.inputValue('[data-testid="khata-entry-pieces"]'),
+      "pieces filled with what is left (client, 2026-12-02)"
+    ).toBe("20");
     await page.fill('[data-testid="khata-entry-pieces"]', "30");
     expect(await leftNote.innerText(), "over").toContain("only 20 left");
     expect(await page.locator('[data-testid="khata-entry-submit"]').isDisabled(), "can't save 30").toBe(true);
@@ -3471,9 +3528,9 @@ uiTest("UI: Invoices stage tabs show that stage's pieces — received, sent on, 
     await page.waitForSelector(`${boxes}[data-stage="all"]`, { timeout: 60_000 });
   };
 
-  // "All" keeps the overview boxes; the stage tabs count from every invoice, so take a baseline first
+  // "All" shows the pieces pipeline; the stage tabs count from every invoice, so take a baseline first
   await openList();
-  expect(await page.locator(`${boxes} [data-testid="lots-stat-newLots"]`).count(), "overview on All").toBe(1);
+  expect(await page.locator(`${boxes} [data-testid="lots-stat-cut"]`).count(), "pipeline on All").toBe(1);
   const before = { stitching: await readStage("stitching"), washing: await readStage("washing") };
 
   // 20 pieces cut, sent to stitching, 8 sent out early to washing with a gate pass, then the invoice is stopped
@@ -3532,9 +3589,116 @@ uiTest("UI: Invoices stage tabs show that stage's pieces — received, sent on, 
   expect(washing.lying - before.washing.lying, "lying at washing").toBe(8);
   expect(washing.out - before.washing.out, "nothing on to packing").toBe(0);
 
-  // Back on All: the overview again
+  // Back on All: the pipeline again
   await page.click('[data-testid="lots-filter-all"]');
-  await page.waitForSelector(`${boxes}[data-stage="all"] [data-testid="lots-stat-newLots"]`, { timeout: 60_000 });
+  await page.waitForSelector(`${boxes}[data-stage="all"] [data-testid="lots-stat-cut"]`, { timeout: 60_000 });
+});
+
+uiTest("UI: Invoices 'All' shows the pieces pipeline — cut in all, and what is lying at each step", async (page) => {
+  await browserLogin(page, ENV.FIRST_USER_NAME, ENV.FIRST_USER_PASS);
+  const boxes = '[data-testid="lots-stats"][data-stage="all"]';
+  const STEPS = ["atCutting", "inStitching", "atWashing", "inPacking", "ready"];
+  const attr = async (key, name = "data-value") =>
+    Number(await page.getAttribute(`${boxes} [data-testid="lots-stat-${key}"]`, name));
+  // Reloads the list and reads the six All boxes (pieces), plus what the notes count (invoices, dispatched, short)
+  const readAll = async () => {
+    await page.goto(`${BASE}/lots`);
+    await page.waitForSelector(`${boxes} [data-testid="lots-stat-cut"]`, { timeout: 60_000 });
+    const read = { cut: await attr("cut") };
+    for (const key of STEPS) read[key] = await attr(key);
+    read.dispatched = await attr("cut", "data-dispatched");
+    read.short = await attr("cut", "data-short");
+    read.invoicesAtCutting = await attr("atCutting", "data-invoices");
+    read.invoicesInStitching = await attr("inStitching", "data-invoices");
+    return read;
+  };
+  const change = (now, then) => Object.fromEntries(Object.keys(now).map((key) => [key, now[key] - then[key]]));
+
+  // All: six piece boxes, the old invoice-count boxes are gone
+  const before = await readAll();
+  expect(await page.locator(`${boxes} [data-testid^="lots-stat-"]`).count(), "six boxes").toBe(6);
+  expect(await page.locator(`${boxes} [data-testid="lots-stat-newLots"]`).count(), "no New invoices box").toBe(0);
+  expect(await page.locator(`${boxes} [data-testid="lots-stat-cut"]`).innerText(), "first box").toContain(
+    "Pieces cut (all)"
+  );
+  expect(await page.locator(`${boxes} [data-testid="lots-stat-ready"]`).innerText(), "last box").toContain(
+    "Ready (not dispatched)"
+  );
+
+  // 20 pieces cut by the cutting master: all of them lying at cutting
+  const created = await api(S.cutter, "POST", "/api/lots", {
+    productId: S.productId,
+    fabric: { name: "E2E Pipeline Denim", qty: 10 },
+    sizes: [
+      { size: "30", qty: 12 },
+      { size: "32", qty: 8 },
+    ],
+    note: "pipeline boxes",
+  });
+  expect(created.status, "create lot").toBe(201);
+  const id = created.body._id;
+  S.ids.lots.push(id);
+  const cut = change(await readAll(), before);
+  expect(cut.cut, "20 more cut").toBe(20);
+  expect(cut.atCutting, "20 lying at cutting").toBe(20);
+  expect(cut.invoicesAtCutting, "one more invoice at cutting").toBe(1);
+  expect(cut.inStitching, "nothing in stitching yet").toBe(0);
+
+  // sent to stitching, then 8 pieces out early to washing with a gate pass
+  expect(
+    (await api(S.admin, "POST", `/api/lots/${id}/stage`, { action: "send_stitching" })).status,
+    "to stitching"
+  ).toBe(200);
+  const out = await api(S.admin, "POST", `/api/lots/${id}/dispatch`, { pieces: 8, washType: "Stone wash" });
+  expect(out.status, "8 pieces out").toBe(200);
+  expect(out.body.lot.stitchOutQty, "sent out").toBe(8);
+
+  // All: still 20 cut; 12 lying in stitching, 8 at washing, nothing left at cutting — and it adds up
+  const moved = change(await readAll(), before);
+  expect(moved.cut, "cut stays").toBe(20);
+  expect(moved.atCutting, "left cutting").toBe(0);
+  expect(moved.invoicesAtCutting, "no longer at cutting").toBe(0);
+  expect(moved.inStitching, "12 lying in stitching").toBe(12);
+  expect(moved.invoicesInStitching, "one more invoice in stitching").toBe(1);
+  expect(moved.atWashing, "8 lying at washing").toBe(8);
+  expect(moved.inPacking, "nothing in packing").toBe(0);
+  expect(moved.ready, "nothing ready").toBe(0);
+  expect(moved.dispatched, "nothing dispatched").toBe(0);
+  expect(moved.short, "nothing short").toBe(0);
+  expect(
+    moved.atCutting +
+      moved.inStitching +
+      moved.atWashing +
+      moved.inPacking +
+      moved.ready +
+      moved.dispatched +
+      moved.short,
+    "every piece cut is somewhere"
+  ).toBe(moved.cut);
+  expect(await page.locator(`${boxes} [data-testid="lots-stat-inStitching"]`).innerText(), "invoices note").toContain(
+    "invoice"
+  );
+
+  // The All boxes and the stage tabs agree
+  const allInStitching = await attr("inStitching");
+  const allAtWashing = await attr("atWashing");
+  const stageLying = async (stage) => {
+    await page.click(`[data-testid="lots-filter-${stage}"]`);
+    await page.waitForSelector(`[data-testid="lots-stats"][data-stage="${stage}"]`, { timeout: 60_000 });
+    return Number(await page.getAttribute('[data-testid="lots-stats"] [data-testid="lots-stat-lying"]', "data-value"));
+  };
+  expect(await stageLying("stitching"), "same as Lying in stitching").toBe(allInStitching);
+  expect(await stageLying("washing"), "same as Lying at washing").toBe(allAtWashing);
+
+  // Back on All: the six boxes again, all shown (none left invisible after the tab switch)
+  await page.click('[data-testid="lots-filter-all"]');
+  await page.waitForSelector(`${boxes} [data-testid="lots-stat-ready"]`, { timeout: 60_000 });
+  await page.waitForTimeout(1500);
+  const hidden = await page.$$eval(
+    `${boxes} [data-testid^="lots-stat-"]`,
+    (tiles) => tiles.filter((tile) => getComputedStyle(tile).opacity !== "1").length
+  );
+  expect(hidden, "every box visible").toBe(0);
 });
 
 uiTest(

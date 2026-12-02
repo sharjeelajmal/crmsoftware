@@ -578,6 +578,18 @@ export const stitchCutUpdateSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+/** An article's operation list for its stitching cost per piece (khata; an empty list removes it). */
+export const articleRecipeSchema = z.object({
+  article: trimmed(120),
+  items: z
+    .array(z.object({ operationId: objectId, rate: nonNegative }))
+    .max(100)
+    .refine(
+      (items) => new Set(items.map((i) => i.operationId)).size === items.length,
+      "An operation can only be listed once"
+    ),
+});
+
 /** An old balance from the notebook (client, 2026-11-22): who owes whom how much. */
 export const khataBalanceSchema = z.object({
   owedBy: z.enum(["owner", "worker"]), // owner: the owner owes the worker; worker: the worker owes the owner

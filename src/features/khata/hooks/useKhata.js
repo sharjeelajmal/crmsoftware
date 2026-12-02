@@ -56,14 +56,34 @@ export function useKhataWorkers() {
   return { workers: Array.isArray(data) ? data : [], isLoading, reload };
 }
 
-/** Per-piece stitching cost of each article, from the work entered (GET /api/khata/articles). */
+/**
+ * Per-piece stitching cost of each article (GET /api/khata/articles) and setting an article's operation list
+ * (`rows` are the rate-card editor rows; the ticked ones with their rates become the list, none removes it).
+ */
 export function useArticleCosts() {
-  const { data, isLoading, error } = useAsyncData(() => api.get("/api/khata/articles"), [], {
+  const { data, isLoading, error, reload } = useAsyncData(() => api.get("/api/khata/articles"), [], {
     initialData: [],
     cacheKey: "khata-articles",
   });
   useLoadError(error);
-  return { articles: Array.isArray(data) ? data : [], isLoading };
+  const { run, isSaving } = useKhataAction();
+
+  const saveRecipe = useCallback(
+    async (article, rows) => {
+      const items = rows
+        .filter((row) => row.chosen)
+        .map((row) => ({ operationId: row.operationId, rate: Number(row.rate) }));
+      const saved = await run(
+        () => api.put("/api/khata/articles", { article, items }),
+        items.length ? `${article}: operations saved` : `${article}: operation list removed`
+      );
+      if (saved) await reload();
+      return saved;
+    },
+    [run, reload]
+  );
+
+  return { articles: Array.isArray(data) ? data : [], isLoading, isSaving, saveRecipe };
 }
 
 /** The khata's cuts (newest first, with their work so far) and adding, editing and deleting one. */

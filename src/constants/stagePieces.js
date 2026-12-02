@@ -21,6 +21,8 @@
  *               pieces after that; out = washed pieces (to packing); lying = what washing has not sent back yet.
  *  - packing:   received = washed pieces; out = pieces marked ready; lying = washed pieces of invoices in packing.
  *  - ready:     received = pieces marked ready; out = pieces dispatched; lying = ready pieces not dispatched yet.
+ *
+ * The All tab adds the stages up into one picture of the pipeline: `pipelinePieces` at the bottom of this file.
  */
 import { STAGES, nextStage, stageIndex, stitchOutQtyOf } from "./lots";
 
@@ -111,3 +113,62 @@ export const STAGE_PIECE_LABELS = Object.freeze({
 });
 
 export const STAGE_PIECE_KEYS = Object.freeze(["invoices", "received", "out", "lying"]);
+
+// ---- The "All" tab: the whole pipeline at a glance (client, 2026-11-25) ----------------------------------------------
+
+/** Each step of the All tab and the stage whose "lying" it shows, in pipeline order. */
+export const PIPELINE_STEPS = Object.freeze({
+  atCutting: "cutting",
+  inStitching: "stitching",
+  atWashing: "washing",
+  inPacking: "packing",
+  ready: "ready",
+});
+
+/**
+ * The pieces of the whole pipeline for the boxes on the All tab — "kitna aaya tha, kitna chala gaya, kitna peeche
+ * balance pada hua hai". Built from `stagePieces`, so every figure is the same number its stage tab shows:
+ *
+ *  - cut:         pieces cut in all, every invoice (Cutting tab: "Cut so far");
+ *  - atCutting:   lying at cutting — invoices not sent to stitching yet (Cutting tab: "Lying at cutting");
+ *  - inStitching: lying in stitching — cut minus the pieces sent out with gate pass outs (Stitching tab: "Lying");
+ *  - atWashing:   lying at washing — out of stitching (early, or when stitching was received), not washed back yet;
+ *  - inPacking:   lying in packing — washed pieces not marked ready yet;
+ *  - ready:       ready for sale, not dispatched yet (Ready for Sale tab: "Not dispatched yet");
+ *  - dispatched:  pieces that left the factory (Ready for Sale tab: "Dispatched");
+ *  - short:       pieces lost on the way — a stage got back fewer than it was sent (100 cut, 98 stitched: 2 short),
+ *                 the stages' "short" added up;
+ *  - invoices:    every invoice; `invoicesAt[stage]`: the invoices at each stage now (stopped ones too, where they lie).
+ *
+ * cut = atCutting + inStitching + atWashing + inPacking + ready + dispatched + short — as long as no stage sent on more
+ * pieces than it got, which the stage actions refuse (odd old data shows here just as the stage tabs show it).
+ */
+export function pipelinePieces(lots = []) {
+  const byStage = Object.fromEntries(STAGES.map((stage) => [stage, stagePieces(lots, stage)]));
+  const totals = {
+    invoices: 0,
+    cut: byStage.cutting.received,
+    dispatched: byStage.ready.out,
+    short: 0,
+    invoicesAt: {},
+  };
+  for (const [key, stage] of Object.entries(PIPELINE_STEPS)) {
+    totals[key] = byStage[stage].lying;
+    totals.short += byStage[stage].short;
+    totals.invoicesAt[stage] = byStage[stage].invoices;
+    totals.invoices += byStage[stage].invoices;
+  }
+  return totals;
+}
+
+/** Box titles on the All tab, in the order the boxes are shown: pieces cut, then where they lie now. */
+export const PIPELINE_PIECE_LABELS = Object.freeze({
+  cut: "Pieces cut (all)",
+  atCutting: "At cutting",
+  inStitching: "In stitching",
+  atWashing: "At washing",
+  inPacking: "In packing",
+  ready: "Ready (not dispatched)",
+});
+
+export const PIPELINE_PIECE_KEYS = Object.freeze(["cut", ...Object.keys(PIPELINE_STEPS)]);

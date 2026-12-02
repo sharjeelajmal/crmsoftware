@@ -36,7 +36,16 @@ function CheckButton({ checked, onChange, label, testId }) {
  * for it (prefilled from the operation's own rate). "Copy from" starts from another category's card. Saving with
  * nothing ticked removes the card (then every operation is offered for this category).
  */
-export function RateCardModal({ category, operations, items, otherCards = [], onSave, onCancel, isSaving = false }) {
+export function RateCardModal({
+  category,
+  operations,
+  items,
+  otherCards = [],
+  onSave,
+  onCancel,
+  isSaving = false,
+  noun = "category", // "article" in the stitching khata (its own operation list)
+}) {
   const [rows, setRows] = useState(() => rateCardRows(operations, items));
   const chosen = rows.filter((row) => row.chosen);
   const problem = rateCardProblem(chosen);
@@ -68,18 +77,18 @@ export function RateCardModal({ category, operations, items, otherCards = [], on
             <ListChecks size={22} className="text-primary" /> {category}
           </h3>
           <p className="text-sm text-gray-500 mt-1">
-            Tick every operation this category needs and the rate per piece for it.
+            Tick every operation this {noun} needs and the rate per piece for it.
           </p>
         </div>
 
         {copyOptions.length > 0 && (
           <div data-testid="rate-card-copy">
-            <span className="block text-sm font-medium text-gray-700 mb-1">Copy from another category</span>
+            <span className="block text-sm font-medium text-gray-700 mb-1">Copy from another {noun}</span>
             <SelectDropdown
               options={copyOptions}
               selected=""
               onSelect={copyFrom}
-              placeholder="Choose a category to copy"
+              placeholder={`Choose ${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun} to copy`}
               portal
             />
           </div>

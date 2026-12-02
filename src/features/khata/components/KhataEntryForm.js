@@ -18,6 +18,7 @@ import {
   khataEntryAmount,
   khataEntryProblem,
   operationOptionsFor,
+  withSuggestedPieces,
   withSuggestedRate,
 } from "../utils";
 
@@ -54,7 +55,7 @@ export function KhataEntryForm({
   const lotId = cutRefOf(form.cut).lotId ?? "";
   const lotWork = useLotOperations(lotId);
   const ratesLoading = Boolean(lotId) && lotWork.isLoading;
-  const draft = withSuggestedRate(form, { operations, lotOperations: lotId ? lotWork.operations : [] });
+  const withRate = withSuggestedRate(form, { operations, lotOperations: lotId ? lotWork.operations : [] });
   const ref = cutRefOf(form.cut);
   const refWork = useRefWork(form.cut);
   const { limit, label } = workRefOf({
@@ -64,13 +65,15 @@ export function KhataEntryForm({
   const operationName = operations.find((op) => String(op._id) === form.operationId)?.name ?? "";
   const done = form.operationId ? operationPieces(refWork.entries, form.operationId) : null;
   const left = done && limit > 0 ? Math.max(0, limit - done.total) : null;
+  const draft = withSuggestedPieces(withRate, left);
   const capProblem = done ? piecesLeftProblem({ limit, done, adding: draft.pieces, operationName, label }) : "";
   const problem = khataEntryProblem(draft) || capProblem;
   const amount = khataEntryAmount(draft);
   const busy = ratesLoading || refWork.isChecking;
 
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
-  const pickOperation = (operationId) => set({ operationId, rate: "", rateEdited: false });
+  const pickOperation = (operationId) =>
+    set({ operationId, rate: "", rateEdited: false, pieces: "", piecesEdited: false });
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -116,7 +119,7 @@ export function KhataEntryForm({
             <SelectDropdown
               options={cutOptions(cuts, lots)}
               selected={form.cut}
-              onSelect={(cut) => set({ cut, rate: "", rateEdited: false })}
+              onSelect={(cut) => set({ cut, rate: "", rateEdited: false, pieces: "", piecesEdited: false })}
               placeholder={cuts.length || lots.length ? "Choose the cut" : "Add a cut first (Cuts tab)"}
               ariaLabel="Cut"
               portal
@@ -145,8 +148,8 @@ export function KhataEntryForm({
             inputMode="numeric"
             min={1}
             step={1}
-            value={form.pieces}
-            onChange={(e) => set({ pieces: e.target.value })}
+            value={draft.pieces}
+            onChange={(e) => set({ pieces: e.target.value, piecesEdited: true })}
             placeholder="e.g. 60"
             className={`${INPUT_CLASS} text-right`}
             data-testid="khata-entry-pieces"

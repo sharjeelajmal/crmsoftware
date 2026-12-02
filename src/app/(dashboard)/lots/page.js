@@ -30,7 +30,7 @@ export default function LotsPage({ searchParams }) {
     window.history.replaceState(null, "", value ? `?stage=${value}` : window.location.pathname);
   };
   // Every invoice is loaded once and the tab filters them here: a stage's boxes also count invoices that moved past it.
-  const { lots, summary, isLoading, isFetching } = useLots();
+  const { lots, isLoading, isFetching } = useLots();
 
   const atStage = filterLots(lots, { stage });
   const visible = filterLots(atStage, { searchTerm });
@@ -66,7 +66,7 @@ export default function LotsPage({ searchParams }) {
         </div>
       </motion.div>
 
-      <LotsStatCards stage={stage} lots={lots} summary={summary} />
+      <LotsStatCards stage={stage} lots={lots} />
 
       <motion.div variants={itemVariants} className="bg-white/80 backdrop-blur-sm p-4 sm:p-6 rounded-2xl shadow-lg">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4 mb-5">

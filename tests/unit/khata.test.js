@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { productSchema } from "@/lib/validation";
 import {
+  articleKey,
   articleStitchCosts,
   baqayaLabel,
   baqayaOf,
@@ -27,6 +28,7 @@ import {
   operationOptionsFor,
   khataRateFor,
   toKhataEntryPayload,
+  withSuggestedPieces,
   withSuggestedRate,
 } from "@/features/khata/utils";
 
@@ -150,6 +152,15 @@ describe("rate on an invoice", () => {
     const form = { operationId: "a1", rate: "4", rateEdited: false };
     expect(withSuggestedRate(form, { operations: OPS, lotOperations }).rate).toBe("5");
     expect(withSuggestedRate({ ...form, rateEdited: true }, { operations: OPS, lotOperations }).rate).toBe("4");
+  });
+
+  it("fills pieces with what is left of the cut until they are typed (client, 2026-12-02)", () => {
+    const form = { pieces: "", piecesEdited: false };
+    expect(withSuggestedPieces(form, 335).pieces).toBe("335");
+    expect(withSuggestedPieces({ pieces: "120", piecesEdited: true }, 335).pieces).toBe("120");
+    expect(withSuggestedPieces({ pieces: "", piecesEdited: true }, 335).pieces).toBe("");
+    expect(withSuggestedPieces(form, 0)).toBe(form);
+    expect(withSuggestedPieces(form, null)).toBe(form);
   });
 });
 
@@ -343,5 +354,71 @@ describe("stitching cost per piece of each article (client, 2026-11-24)", () => 
       "Waist belt 5",
     ]);
     expect(costs[0].lastDate).toBe("2026-11-23");
+  });
+
+  it("takes the rate an operation was last entered at, not the average (client, 2026-12-02: zip is 9)", () => {
+    const rows = [
+      { article: "Sada Denim", operationId: "zp", operationName: "Zip", amount: 8370, pieces: 1000, lastRate: 9 },
+    ];
+    const [denim] = articleStitchCosts(rows);
+    expect([denim.perPiece, denim.operations[0].rate, denim.operations[0].pieces]).toEqual([9, 9, 1000]);
+    expect(articleKey("  Sada   Black DENIM ")).toBe("sada black denim");
+    // spelled two ways: one article, pieces added, the newer rate
+    const twice = articleStitchCosts([
+      {
+        article: "Sada  Denim",
+        operationId: "zp",
+        operationName: "Zip",
+        pieces: 100,
+        lastRate: 9,
+        lastDate: "2026-12-01",
+      },
+      {
+        article: "sada denim",
+        operationId: "zp",
+        operationName: "Zip",
+        pieces: 50,
+        lastRate: 8,
+        lastDate: "2026-11-01",
+      },
+    ]);
+    expect(twice.map((c) => [c.operations.length, c.operations[0].rate, c.operations[0].pieces, c.perPiece])).toEqual([
+      [1, 9, 150, 9],
+    ]);
+  });
+
+  it("shows an article's whole operation list before its work is entered, plus any operation worked on it", () => {
+    const operations = [
+      { _id: "zp", name: "Zip" },
+      { _id: "bp", name: "Back pocket" },
+      { _id: "lp", name: "Loop" },
+    ];
+    const recipes = [
+      {
+        article: "Sada Black Denim",
+        items: [
+          { operationId: "zp", rate: 9 },
+          { operationId: "bp", rate: 7 },
+        ],
+      },
+      { article: "Goda", items: [{ operationId: "zp", rate: 10 }] },
+    ];
+    const rows = [
+      // listed: its rate stays the list's, its pieces add up
+      { article: "sada black denim", operationId: "zp", operationName: "Zip", amount: 800, pieces: 100, lastRate: 8 },
+      // a new operation worked on it shows up by itself at its last rate
+      { article: "Sada Black Denim", operationId: "lp", operationName: "Loop", amount: 200, pieces: 100, lastRate: 2 },
+    ];
+    const costs = articleStitchCosts(rows, recipes, operations);
+    expect(costs.map((c) => [c.article, c.perPiece, c.hasList, c.operations.length])).toEqual([
+      ["Sada Black Denim", 18, true, 3],
+      ["Goda", 10, true, 1],
+    ]);
+    expect(costs[0].operations.map((op) => `${op.name}:${op.rate}:${op.pieces}:${op.inList}:${op.worked}`)).toEqual([
+      "Back pocket:7:0:true:false",
+      "Loop:2:100:false:true",
+      "Zip:9:100:true:true",
+    ]);
+    expect(costs[1].operations[0]).toMatchObject({ name: "Zip", rate: 10, worked: false });
   });
 });

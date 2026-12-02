@@ -64,7 +64,14 @@ export default function KhataPage() {
           </p>
         </motion.div>
 
-        <ArticleCostsCard articles={articleCosts.articles} isLoading={articleCosts.isLoading} />
+        <ArticleCostsCard
+          articles={articleCosts.articles}
+          isLoading={articleCosts.isLoading}
+          operations={operations}
+          articleNames={cutsApi.cuts.map((cut) => cut.article)}
+          onSaveRecipe={articleCosts.saveRecipe}
+          isSaving={articleCosts.isSaving}
+        />
 
         <motion.div variants={itemVariants} className="bg-white/80 backdrop-blur-sm p-4 sm:p-6 rounded-2xl shadow-lg">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
