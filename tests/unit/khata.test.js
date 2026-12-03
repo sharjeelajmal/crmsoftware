@@ -12,6 +12,9 @@ import {
   overallBalance,
   operationPieces,
   piecesLeftProblem,
+  sameWorkNames,
+  similarWorkMessage,
+  similarWorkOn,
   summarizeWages,
   workRefLabel,
   workRefOf,
@@ -176,6 +179,35 @@ describe("rate on an invoice", () => {
     expect(withSuggestedPieces({ pieces: "", piecesEdited: true }, 335).pieces).toBe("");
     expect(withSuggestedPieces(form, 0)).toBe(form);
     expect(withSuggestedPieces(form, null)).toBe(form);
+  });
+});
+
+describe("the same work under two operation names (client, 2026-12-03)", () => {
+  it("matches a name with its longer variant, not names that only share a word", () => {
+    expect(sameWorkNames("bataick", "ghodda bataick")).toBe(true);
+    expect(sameWorkNames("Waist  Balt", "waist balt lastik")).toBe(true);
+    expect(sameWorkNames("Zip", "zip")).toBe(true);
+    expect(sameWorkNames("saad safti", "insim safti")).toBe(false);
+    expect(sameWorkNames("ghodda attach pocket", "ghodda khracha mukamil")).toBe(false);
+    expect(sameWorkNames("", "bataick")).toBe(false);
+  });
+
+  it("finds that work on the cut and says what is there", () => {
+    const entries = [
+      { operationId: "g", operationName: "ghodda bataick", pieces: 300, workerName: "Zeeshan" },
+      { operationId: "g", operationName: "ghodda bataick", pieces: 4, workerName: "Ali" },
+      { operationId: "b", operationName: "bataick", pieces: 10, workerName: "Zeeshan" }, // the same operation: the cap's job
+      { operationId: "z", operationName: "zip", pieces: 304, workerName: "Liaqat" },
+    ];
+    const similar = similarWorkOn(entries, { operationId: "b", operationName: "bataick" });
+    expect(similar).toEqual([
+      { operationId: "g", operationName: "ghodda bataick", pieces: 304, workers: ["Zeeshan", "Ali"] },
+    ]);
+    expect(similarWorkMessage(similar, { operationName: "bataick", label: "INV-1022 · Cut 168" })).toBe(
+      "INV-1022 · Cut 168 already has ghodda bataick 304 pcs (Zeeshan, Ali). Is bataick the same work?"
+    );
+    expect(similarWorkOn(entries, { operationId: "z", operationName: "zip" })).toEqual([]);
+    expect(similarWorkMessage([], { operationName: "zip", label: "Cut 1" })).toBe("");
   });
 });
 

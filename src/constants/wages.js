@@ -453,6 +453,51 @@ export const operationPieces = (entries = [], operationId, { exceptId = null } =
   return { total, byWorker: [...byWorker.values()].sort((a, b) => b.pieces - a.pieces) };
 };
 
+/** The words of an operation's name, lower case ("Ghodda  Bataick" → ["ghodda", "bataick"]). */
+const nameWords = (name) =>
+  String(name || "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * Whether two operation names look like the same work (client, 2026-12-03: cut 168 had "ghodda bataick" and then got
+ * "bataick" too — two names for one job, so the per-operation cap let it through): every word of the shorter name is
+ * in the other ("bataick" / "ghodda bataick"), or the names are the same. "saad safti" / "insim safti" are not.
+ */
+export const sameWorkNames = (a, b) => {
+  const wordsA = new Set(nameWords(a));
+  const wordsB = new Set(nameWords(b));
+  if (wordsA.size === 0 || wordsB.size === 0) return false;
+  const [fewer, more] = wordsA.size <= wordsB.size ? [wordsA, wordsB] : [wordsB, wordsA];
+  return [...fewer].every((word) => more.has(word));
+};
+
+/**
+ * Work already on a cut or invoice under another operation that looks like the same work as the one being entered
+ * (`entries`: the work on that cut): `[{ operationId, operationName, pieces, workers }]`, one per such operation.
+ */
+export const similarWorkOn = (entries = [], { operationId, operationName } = {}) => {
+  const byOperation = new Map();
+  for (const entry of entries) {
+    const id = String(entry.operationId);
+    if (id === String(operationId) || !sameWorkNames(entry.operationName, operationName)) continue;
+    const row = byOperation.get(id) ?? { operationId: id, operationName: entry.operationName, pieces: 0, workers: [] };
+    row.pieces += Math.trunc(Number(entry.pieces)) || 0;
+    if (entry.workerName && !row.workers.includes(entry.workerName)) row.workers.push(entry.workerName);
+    byOperation.set(id, row);
+  }
+  return [...byOperation.values()];
+};
+
+/** What the owner is asked before entering work that looks done already ("" when nothing like it is there). */
+export const similarWorkMessage = (similar = [], { operationName, label }) =>
+  similar.length
+    ? `${label} already has ${similar
+        .map((s) => `${s.operationName} ${s.pieces} pcs${s.workers.length ? ` (${s.workers.join(", ")})` : ""}`)
+        .join(", ")}. Is ${operationName} the same work?`
+    : "";
+
 /**
  * Client, 2026-11-21: an operation can't be entered for more pieces than its cut has, whoever does it (four workers
  * sharing the back pockets of a 240-piece cut write 240 between them, not 300) — and so a cut's work can't be paid

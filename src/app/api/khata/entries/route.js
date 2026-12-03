@@ -1,7 +1,14 @@
 import { withTransaction } from "@/lib/mongodb";
 import { route, created, parseBody } from "@/lib/api";
 import { khataEntrySchema } from "@/lib/validation";
-import { buildWorkEntry, requireLot, requireOperations, requirePiecesLeft, requireWorker } from "@/lib/wages";
+import {
+  buildWorkEntry,
+  requireLot,
+  requireNoSimilarWork,
+  requireOperations,
+  requirePiecesLeft,
+  requireWorker,
+} from "@/lib/wages";
 import { requireCut } from "@/lib/khata";
 import { requireRunning } from "@/lib/lots";
 import { lotCategory, rateCardOf } from "@/lib/operations";
@@ -13,7 +20,9 @@ import { workRefOf } from "@/constants/wages";
  * Admin only. One line of the stitching khata: a worker did pieces of an operation on a khata cut or an invoice. The
  * wage is pieces × rate (the rate typed, else the invoice's rate card, else the operation's own rate), or the fixed
  * amount. A stopped invoice takes no work, and no operation may go past the pieces of its cut or invoice, every
- * worker's work counted (409, naming who wrote what — so a cut's work can't be entered, and paid, twice).
+ * worker's work counted (409, naming who wrote what — so a cut's work can't be entered, and paid, twice). Work that
+ * looks entered already under another operation's name ("bataick" / "ghodda bataick") is refused too (409) unless
+ * `sameWorkOk` says the owner confirmed it is other work.
  */
 export const POST = route(async (request, { session }) => {
   const input = await parseBody(request, khataEntrySchema);
@@ -40,6 +49,14 @@ export const POST = route(async (request, { session }) => {
       limit,
       label,
     });
+    if (!input.sameWorkOk) {
+      await requireNoSimilarWork(db, tx, {
+        ref: lot ? { lotId: lot._id } : { cutId: cut._id },
+        operationId: operation._id,
+        operationName: operation.name,
+        label,
+      });
+    }
     const doc = buildWorkEntry({
       lot,
       cut,

@@ -122,6 +122,7 @@ export const toKhataEntryPayload = (form) => ({
   ...(form.payType === "fixed" ? { amount: Number(form.amount) || 0 } : { rate: Number(form.rate) || 0 }),
   date: form.date,
   note: String(form.note || "").trim(),
+  ...(form.sameWorkOk ? { sameWorkOk: true } : {}),
 });
 
 /**

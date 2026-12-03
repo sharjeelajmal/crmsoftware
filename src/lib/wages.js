@@ -20,6 +20,8 @@ import {
   round2,
   settleDate,
   settleProblem,
+  similarWorkMessage,
+  similarWorkOn,
   summarizeWages,
   workPaymentsFor,
   workRefLabel,
@@ -245,6 +247,21 @@ export async function requirePiecesLeft(db, tx, { ref, operationId, operationNam
   const done = operationPieces(entries, operationId, { exceptId });
   const problem = piecesLeftProblem({ limit, done, adding: pieces, operationName, label });
   if (problem) throw conflict(problem);
+}
+
+/**
+ * Refuses work that looks entered already on the cut or invoice under another operation's name (409; client,
+ * 2026-12-03: "bataick" went onto cut 168 that already had "ghodda bataick"; see similarWorkOn) — unless the owner
+ * confirmed it is other work (the caller skips this then).
+ */
+export async function requireNoSimilarWork(db, tx, { ref, operationId, operationName, label }) {
+  const where = ref.lotId ? { lotId: new ObjectId(ref.lotId) } : { cutId: new ObjectId(ref.cutId) };
+  const entries = await db
+    .collection("work_entries")
+    .find(where, { projection: { operationId: 1, operationName: 1, workerName: 1, pieces: 1 }, session: tx })
+    .toArray();
+  const message = similarWorkMessage(similarWorkOn(entries, { operationId, operationName }), { operationName, label });
+  if (message) throw conflict(`${message} If it is other work, confirm it when adding.`);
 }
 
 // ---- Wage payments -----------------------------------------------------------------------------------------------

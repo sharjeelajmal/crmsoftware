@@ -3457,6 +3457,78 @@ uiTest(
   }
 );
 
+uiTest(
+  "UI: the same work under another operation's name on a cut is pointed out and asked first (bataick / ghodda bataick)",
+  async (page) => {
+    const generic = await api(S.admin, "POST", "/api/operations", { name: "E2E Bataick", rate: 6 });
+    const ghodda = await api(S.admin, "POST", "/api/operations", { name: "E2E Ghodda Bataick", rate: 3.6 });
+    S.ids.operations.push(generic.body._id, ghodda.body._id);
+    const worker = await api(S.admin, "POST", "/api/workers", { name: "E2E Zeeshan Bataick" });
+    S.ids.workers.push(worker.body._id);
+    const workerId = worker.body._id;
+    const cut = await api(S.admin, "POST", "/api/khata/cuts", {
+      cutNumber: "E2E-168",
+      article: "E2E Ghodda",
+      pieces: 304,
+    });
+    const add = (operationId, extra) =>
+      api(S.admin, "POST", "/api/khata/entries", { workerId, operationId, cutId: cut.body._id, pieces: 304, ...extra });
+    const first = await add(ghodda.body._id);
+    expect(first.status, "ghodda bataick 304").toBe(201);
+
+    // the server refuses "bataick" on the same cut until the owner says it is other work
+    const twice = await add(generic.body._id);
+    expect(twice.status, "same work under another name").toBe(409);
+    expect(twice.body.error ?? twice.body.message ?? "", "names what is there").toContain(
+      "Cut E2E-168 already has E2E Ghodda Bataick 304 pcs (E2E Zeeshan Bataick)"
+    );
+
+    // the form says so as soon as the operation is chosen, and Add work asks first
+    await browserLogin(page, ENV.FIRST_USER_NAME, ENV.FIRST_USER_PASS);
+    await page.goto(`${BASE}/khata/workers/${workerId}`);
+    await page.waitForSelector('[data-testid="khata-entry-form"]', { timeout: 60_000 });
+    await page.locator('[data-testid="khata-entry-cut"] button').first().click();
+    await page.locator(".dropdown-portal li", { hasText: "Cut E2E-168" }).first().click();
+    await page.locator(".dropdown-portal").waitFor({ state: "detached" });
+    await page.locator('[data-testid="khata-entry-operation"] button').first().click();
+    await page
+      .locator(".dropdown-portal li", { hasText: /^E2E Bataick/ })
+      .first()
+      .click();
+    await page.locator(".dropdown-portal").waitFor({ state: "detached" });
+    // the cut's work is in (Add work no longer "Checking…")
+    await page.waitForSelector('[data-testid="khata-entry-submit"]:has-text("Add work")', { timeout: 60_000 });
+    const note = page.locator('[data-testid="khata-entry-same-work"]');
+    await note.waitFor({ timeout: 60_000 });
+    expect(await note.innerText(), "pointed out").toContain("already has E2E Ghodda Bataick 304 pcs");
+    expect(await page.inputValue('[data-testid="khata-entry-pieces"]'), "its own pieces still fill in").toBe("304");
+    await page.click('[data-testid="khata-entry-submit"]');
+    await page.waitForSelector('[data-testid="khata-entry-same-work-ok"]', { timeout: 60_000 });
+    await page.locator('button:has-text("Cancel")').last().click();
+    await page.locator('[data-testid="khata-entry-same-work-ok"]').waitFor({ state: "detached" });
+    expect(
+      (await api(S.admin, "GET", `/api/khata/workers/${workerId}`)).body.entries.length,
+      "nothing added on Cancel"
+    ).toBe(1);
+
+    // other work after all: confirmed, it goes in
+    await page.click('[data-testid="khata-entry-submit"]');
+    await page.click('[data-testid="khata-entry-same-work-ok"]');
+    await page.waitForSelector('[data-testid="khata-entry"][data-cut="E2E-168"] >> nth=1', { timeout: 60_000 });
+    const lines = (await api(S.admin, "GET", `/api/khata/workers/${workerId}`)).body.entries;
+    expect(
+      lines
+        .map((e) => e.operationName)
+        .sort()
+        .join(),
+      "both lines"
+    ).toBe("E2E Bataick,E2E Ghodda Bataick");
+
+    for (const e of lines) await api(S.admin, "DELETE", `/api/work-entries/${e._id}`);
+    expect((await api(S.admin, "DELETE", `/api/khata/cuts/${cut.body._id}`)).status, "cleaned up").toBe(200);
+  }
+);
+
 uiTest("UI: stitching khata — add a cut, enter a worker's work, lock it and see it on the cut", async (page) => {
   const ops = (await api(S.admin, "GET", "/api/operations")).body.operations;
   const belt = ops.find((o) => o.name === "E2E Belt");

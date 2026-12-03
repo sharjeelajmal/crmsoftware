@@ -611,6 +611,7 @@ export const khataEntrySchema = z
     amount: nonNegative.optional(), // the fixed amount (payType "fixed" only)
     date: dateLike.optional(),
     note: optionalText(500),
+    sameWorkOk: z.boolean().optional(), // the owner confirmed it is not work entered already under another name
   })
   .refine((e) => Boolean(e.cutId) !== Boolean(e.lotId), { message: "Choose the cut", path: ["cutId"] })
   .refine((e) => e.payType !== "fixed" || e.amount !== undefined, {
